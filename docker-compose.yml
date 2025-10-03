@@ -1,0 +1,94 @@
+version: '3'
+services:
+  mongo:
+    image: mongo:1.0.0
+    container_name: mongodb
+    restart: always
+    build:
+      context: .
+      dockerfile: db.Dockerfile
+    ports:
+      - 27017:27017
+    env_file: .env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - react_network
+  
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express
+    restart: always
+    env_file: .env
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USERNAME}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD}
+    ports:
+      - 8081:8081
+    networks:
+      - react_network
+    depends_on:
+      - mongo
+
+  server:
+    image: server:1.0.0
+    container_name: server
+    restart: always
+    env_file: .env
+    depends_on:
+      - mongo
+    build:
+      context: .
+      args:
+        USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+        PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      dockerfile: server.Dockerfile
+    volumes:
+      - ./makerspace_node:/server 
+      - server-node:/server/node_modules
+      - server-uploads:/server/uploads
+    ports:
+      - 3000:3000
+    networks:
+      - react_network
+    command: >
+      sh -c "
+        echo 'Waiting for MongoDB to be ready...' &&
+        sleep 10 &&
+        npm install &&
+        node scripts/initEmailTemplates.js &&
+        npm start
+      "
+  
+  app:
+    image: app:1.0.0
+    container_name: app
+    restart: always
+    depends_on:
+      - server
+    build:
+      context: .
+      dockerfile: app.Dockerfile
+    volumes:
+      - app-node:/app/node_modules
+      - ./makerspace/config:/app/config
+      - ./makerspace/src/client:/app/src/client 
+    ports:
+      - 5050:5050
+    networks:
+      - react_network
+  
+
+volumes:
+  mongo-data:
+  server-node:
+  server-uploads:
+  app-node:
+
+networks:
+  react_network:
+    driver: bridge
